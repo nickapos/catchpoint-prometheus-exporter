@@ -89,6 +89,9 @@ func payloadFor(t *testing.T, testID, nodeID, nodeName, testName, totalTime stri
 	resp.TestDetails.NodeName = nodeName
 	resp.TestDetails.TestName = testName
 	resp.Summary.TotalTime = totalTime
+	// PoP is a property of the node, so derive it from nodeID to keep the label
+	// distinct across nodes without threading another parameter through callers.
+	resp.Tracepoints.PopName = "pop-" + nodeID
 
 	body, err := json.Marshal(resp)
 	if err != nil {
@@ -289,6 +292,94 @@ func TestCollectorExportsEveryTestAndNode(t *testing.T) {
 	}
 
 	compareGolden(t, c, registry, "multi_series_metrics.prom")
+}
+
+// TestCollectorLabelsEverySeriesWithPopName guards the label set itself: every
+// test metric must carry pop_name, sourced from the payload's Tracepoints block,
+// and the exporter's own metrics must not grow the label.
+func TestCollectorLabelsEverySeriesWithPopName(t *testing.T) {
+	c, registry := newTestCollector(t, &Config{})
+
+	postWebhook(t, c, payloadFor(t, "123456", "1", "Bangalore, IN - Tata Teleservices", "My Homepage", "100"))
+	postWebhook(t, c, payloadFor(t, "654321", "2", "London, UK - BT", "My Checkout", "200"))
+
+	// Keep in step with alwaysOnMetricCount: anything the exporter reports about
+	// itself is unlabelled, so it must not be checked for pop_name.
+	selfMetrics := map[string]bool{
+		UpMetric:              true,
+		WebhookRequestsMetric: true,
+		WebhookErrorsMetric:   true,
+		SeriesDroppedMetric:   true,
+		TrackedSeriesMetric:   true,
+	}
+
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatalf("gathering metrics failed: %v", err)
+	}
+
+	testSeries := 0
+	for _, mf := range families {
+		for _, m := range mf.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range m.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+
+			if selfMetrics[mf.GetName()] {
+				if _, ok := labels[popNameLabel]; ok {
+					t.Errorf("%s should not carry %s", mf.GetName(), popNameLabel)
+				}
+				continue
+			}
+
+			testSeries++
+			// payloadFor derives the PoP from the node ID.
+			if want := "pop-" + labels[nodeIDLabel]; labels[popNameLabel] != want {
+				t.Errorf("%s{test_id=%q,node_id=%q}: %s=%q, want %q",
+					mf.GetName(), labels[testIDLabel], labels[nodeIDLabel],
+					popNameLabel, labels[popNameLabel], want)
+			}
+		}
+	}
+
+	if want := 2 * 44; testSeries != want {
+		t.Errorf("checked %d test series, want %d", testSeries, want)
+	}
+}
+
+// TestCollectorEmitsEmptyPopNameWhenTemplateLacksIt records what happens when the
+// Catchpoint template has no Tracepoints block: the metric is still exported, with
+// pop_name empty. An empty label value is equivalent to an absent one in PromQL,
+// so a template that predates the label keeps working.
+func TestCollectorEmitsEmptyPopNameWhenTemplateLacksIt(t *testing.T) {
+	c, registry := newTestCollector(t, &Config{})
+
+	postWebhook(t, c, `{"TestDetails":{"TestId":"123456","NodeId":"1"},"Summary":{"TotalTime":"100"}}`)
+
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatalf("gathering metrics failed: %v", err)
+	}
+
+	for _, mf := range families {
+		if mf.GetName() != TotalTimeMetric {
+			continue
+		}
+		for _, l := range mf.GetMetric()[0].GetLabel() {
+			if l.GetName() != popNameLabel {
+				continue
+			}
+			if l.GetValue() != "" {
+				t.Errorf("%s = %q, want empty when the payload has no Tracepoints block",
+					popNameLabel, l.GetValue())
+			}
+			return
+		}
+		t.Fatalf("%s was not declared on %s", popNameLabel, TotalTimeMetric)
+	}
+
+	t.Fatalf("metric %s was not exported", TotalTimeMetric)
 }
 
 // TestCollectorLatestResultWinsPerSeries checks a repeat run of the same
@@ -682,6 +773,9 @@ const fullPayload = `{
         "XMLCount": "0",
         "MediaCount": "0",
         "TracepointsCount": "0"
+    },
+    "Tracepoints": {
+        "PopName": "blr-pop-01"
     }
 }`
 

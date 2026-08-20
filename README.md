@@ -31,7 +31,21 @@ The exporter provides a range of metrics, reflecting various performance aspects
 
 Catchpoint sends one webhook per test run **per node**, and the exporter keeps the most recent result for every test/node combination it has seen. Each result becomes its own set of series, identified by the `test_id` and `node_id` labels, so a scrape of `/metrics` returns every test from every node — not only whichever one reported last. See [/collector/testdata/multi_series_metrics.prom](/collector/testdata/multi_series_metrics.prom) for what two tests across two nodes look like.
 
-Every test metric carries these labels: `test_id`, `node_id`, `node_name`, `test_name`, `client_id`, `asn`, `division_id`, `monitor_type_id`, `type_id`.
+Every test metric carries these labels: `test_id`, `node_id`, `node_name`, `test_name`, `client_id`, `asn`, `division_id`, `monitor_type_id`, `type_id`, `pop_name`.
+
+### The `pop_name` label
+
+`pop_name` comes from the `Tracepoints.PopName` field of the webhook payload. Catchpoint has no built-in macro for a PoP name, so this is expected to be an **Insight tracepoint** that you define in your own Catchpoint account — for example one that extracts a PoP identifier from a response header. Insight tracepoints are referenced by numeric ID, and those IDs are account-specific, so the ID in [template.json](/template.json) is a placeholder you must replace:
+
+```json
+"Tracepoints": {
+    "PopName": "${insighttracepoint{0000}}"
+}
+```
+
+Find your tracepoint's ID in the Catchpoint Change Log and substitute it for `0000`. If you leave the `Tracepoints` block out of your template entirely, every metric is still exported with `pop_name=""`, which PromQL treats the same as the label being absent — so an older template keeps working, it just cannot distinguish PoPs.
+
+Note that `pop_name` is not part of a series' identity — that is still `test_id` plus `node_id` (see above). If a node's PoP changes between runs, the series with the old `pop_name` stops being exported and a new one takes its place.
 
 The exporter also reports on itself:
 

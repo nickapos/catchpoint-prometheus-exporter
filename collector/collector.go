@@ -147,6 +147,7 @@ var (
 	divisionIDLabel    = "division_id"
 	monitorTypeIDLabel = "monitor_type_id"
 	typeIDLabel        = "type_id"
+	popNameLabel       = "pop_name"
 )
 
 // metricLabels is the label set carried by every Catchpoint metric. Values must be
@@ -161,6 +162,7 @@ var metricLabels = []string{
 	divisionIDLabel,
 	monitorTypeIDLabel,
 	typeIDLabel,
+	popNameLabel,
 }
 
 // seriesKey identifies one exported series. Catchpoint delivers one webhook per
@@ -773,6 +775,7 @@ func (c *Collector) emitResponse(ch chan<- prometheus.Metric, resp *Response) {
 		resp.TestDetails.DivisionId,
 		resp.TestDetails.MonitorTypeId,
 		resp.TestDetails.TypeId,
+		resp.Tracepoints.PopName,
 	}
 
 	// Emit metrics

@@ -81,4 +81,10 @@ type Summary struct {
 type Response struct {
 	TestDetails TestDetails `json:"TestDetails"`
 	Summary     Summary     `json:"Summary"`
+	Tracepoints Tracepoints `json:"Tracepoints"`
+}
+
+// Tracepoints represents tracepoint data from the test run.
+type Tracepoints struct {
+	PopName string `json:"PopName"`
 }

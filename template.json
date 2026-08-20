@@ -57,5 +57,8 @@
         "XMLCount": "${countercontenttypexml}",
         "MediaCount": "${countercontenttypemedia}",
         "TracepointsCount": "${countertracepoints}"
+    },
+    "Tracepoints": {
+        "PopName": "${insighttracepoint{0000}}"
     }
 }

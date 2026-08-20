@@ -45,6 +45,8 @@ Every test metric carries these labels: `test_id`, `node_id`, `node_name`, `test
 
 Find your tracepoint's ID in the Catchpoint Change Log and substitute it for `0000`. If you leave the `Tracepoints` block out of your template entirely, every metric is still exported with `pop_name=""`, which PromQL treats the same as the label being absent — so an older template keeps working, it just cannot distinguish PoPs.
 
+If `pop_name` is empty and you expect a value, run the exporter with `--verbose --log.level=debug`: it logs the raw body of every webhook, which shows whether Catchpoint sent a `Tracepoints` block at all, sent it with an empty `PopName`, or passed an unresolved macro through as literal text. Note that this logs the full payload of every test run, so use it to diagnose rather than leave it on.
+
 Note that `pop_name` is not part of a series' identity — that is still `test_id` plus `node_id` (see above). If a node's PoP changes between runs, the series with the old `pop_name` stops being exported and a new one takes its place.
 
 The exporter also reports on itself:

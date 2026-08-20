@@ -17,6 +17,7 @@ package collector
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -649,9 +650,24 @@ func (c *Collector) HandleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The body is buffered rather than streamed into the decoder so that verbose
+	// logging can show exactly what Catchpoint sent. That is the only way to tell
+	// a field the template never mapped from one the template mapped to an empty
+	// value. MaxBytesReader keeps the buffer bounded.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, c.maxBodyBytes))
+	if err != nil {
+		c.webhookErrors.Inc()
+		c.logger.Error("Failed to read webhook body", "error", err)
+		http.Error(w, fmt.Sprintf("Error reading request body: %v", err), http.StatusBadRequest)
+		return
+	}
+
+	if c.cfg.VerboseLogging {
+		c.logger.Debug("Webhook payload received", "bytes", len(body), "body", string(body))
+	}
+
 	var resp Response
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, c.maxBodyBytes))
-	if err := decoder.Decode(&resp); err != nil {
+	if err := json.Unmarshal(body, &resp); err != nil {
 		c.webhookErrors.Inc()
 		c.up.Set(0)
 		c.logger.Error("Failed to decode webhook response", "error", err)
